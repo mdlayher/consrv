@@ -153,6 +153,33 @@ func Test_identities(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "mldsa44-ed25519",
+			ids: newIdentities(&config{
+				Identities: []identity{
+					{
+						Name:      "mldsa44-ed25519",
+						PublicKey: mustKey(testMLDSAClientPublic),
+					},
+				},
+			}, ll),
+			allow: []idPair{
+				{
+					User: "foo",
+					Key:  mustKey(testMLDSAClientPublic),
+				},
+			},
+			deny: []idPair{
+				{
+					User: "foo",
+					Key:  mustKey(testMLDSAHostPublic),
+				},
+				{
+					User: "foo",
+					Key:  mustKey(testPublicA),
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {

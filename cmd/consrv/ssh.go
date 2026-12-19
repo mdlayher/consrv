@@ -37,10 +37,13 @@ type sshServer struct {
 }
 
 // newSSHServer creates an SSH server configured to open connections to the
-// input devices.
+// input devices. It returns an error if hostKey is not a valid private key.
 func newSSHServer(hostKey []byte, devices map[string]*muxDevice, ids *identities, ll *log.Logger, mm *metrics) (*sshServer, error) {
 	srv := &ssh.Server{}
-	srv.SetOption(ssh.HostKeyPEM(hostKey))
+	if err := srv.SetOption(ssh.HostKeyPEM(hostKey)); err != nil {
+		// Without a host key, the server would generate a new one on each run.
+		return nil, fmt.Errorf("failed to parse SSH host key: %w", err)
+	}
 
 	s := &sshServer{
 		s:       srv,

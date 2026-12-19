@@ -99,6 +99,9 @@ func main() {
 		ll.Printf("loading host key from %s", keyFile)
 		break
 	}
+	if hostKey == nil {
+		ll.Fatalf("no SSH host key file could be opened")
+	}
 
 	// Set up Prometheus metrics for the server.
 	reg := prometheus.NewPedanticRegistry()
@@ -136,7 +139,10 @@ func main() {
 		}
 	}
 
-	ids := newIdentities(cfg, ll)
+	srv, err := newSSHServer(hostKey, devices, newIdentities(cfg, ll), ll, mm)
+	if err != nil {
+		ll.Fatalf("failed to create SSH server: %v", err)
+	}
 
 	// Start the SSH server and optional HTTP debug server.
 	sshl, err := net.Listen("tcp", cfg.Server.Address)
@@ -157,7 +163,6 @@ func main() {
 		// Experimental: drop privileges now that we're done reading
 		// configuration and opening possibly privileged TCP listeners.
 		info, err := dropPrivileges()
-		//lint:ignore SA4023 the non-gokrazy dropPrivileges stub always returns an error
 		if err != nil {
 			ll.Fatalf("failed to drop privileges: %v", err)
 		}
@@ -169,11 +174,6 @@ func main() {
 
 	eg.Go(func() error {
 		defer sshl.Close()
-
-		srv, err := newSSHServer(hostKey, devices, ids, ll, mm)
-		if err != nil {
-			return fmt.Errorf("failed to create SSH server: %w", err)
-		}
 
 		ll.Printf("starting SSH server on %q", sshl.Addr())
 		if err := srv.Serve(sshl); err != nil {

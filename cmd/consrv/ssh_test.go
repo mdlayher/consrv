@@ -59,6 +59,30 @@ AAAED/FAqSFGQ30rPEhV/hevaH31kIcW/ZeNVpN8FGNVJQNRj8xPNueM/f6dNR76raxf6z
 	testClientPublic = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBj8xPNueM/f6dNR76raxf6z6uEMzYK63XUs1iJx9EUx test client`
 )
 
+func TestSSHBadHostKey(t *testing.T) {
+	ll := log.New(io.Discard, "", 0)
+
+	tests := []struct {
+		name string
+		key  []byte
+	}{
+		{name: "empty"},
+		{name: "garbage", key: []byte("garbage")},
+		{name: "public key", key: []byte(testHostPublic)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := newSSHServer(tt.key, nil, newIdentities(nil, ll), ll, newMetrics(nil))
+			if err == nil {
+				t.Fatal("expected an error, but none occurred")
+			}
+
+			t.Logf("err: %v", err)
+		})
+	}
+}
+
 func TestSSHUnknownDevice(t *testing.T) {
 	// Open a session with a server that has no devices configured, and thus
 	// cannot open a valid consrv session.
@@ -152,8 +176,28 @@ func (d *testDevice) Close() error { return nil }
 
 func (d *testDevice) String() string { return "test" }
 
-// testSSH creates a test SSH session pointed at an ephemeral server.
+// A testKeypair is an OpenSSH format private key and its public key in
+// authorized_keys format.
+type testKeypair struct {
+	private, public string
+}
+
+// testSSH creates a test SSH session pointed at an ephemeral server, using
+// ed25519 host and client keys.
 func testSSH(t *testing.T, user string, devices map[string]*muxDevice) *ssh.Session {
+	t.Helper()
+
+	return testSSHKeys(
+		t,
+		user,
+		devices,
+		testKeypair{private: testHostPrivate, public: testHostPublic},
+		testKeypair{private: testClientPrivate, public: testClientPublic},
+	)
+}
+
+// testSSHKeys is like testSSH, but uses the specified host and client keys.
+func testSSHKeys(t *testing.T, user string, devices map[string]*muxDevice, host, client testKeypair) *ssh.Session {
 	t.Helper()
 
 	// Set up a local listener on an ephemeral port for the SSH server.
@@ -171,12 +215,12 @@ func testSSH(t *testing.T, user string, devices map[string]*muxDevice) *ssh.Sess
 	ids := newIdentities(&config{
 		Identities: []identity{{
 			Name:      "test",
-			PublicKey: mustKey(testClientPublic),
+			PublicKey: mustKey(client.public),
 		}},
 	}, ll)
 
 	srv, err := newSSHServer(
-		[]byte(strings.TrimSpace(testHostPrivate)),
+		[]byte(strings.TrimSpace(host.private)),
 		devices,
 		ids,
 		ll,
@@ -203,7 +247,7 @@ func testSSH(t *testing.T, user string, devices map[string]*muxDevice) *ssh.Sess
 
 	// Create a client which is configured to accept the server's host key and
 	// also use public key authentication.
-	priv, err := ssh.ParsePrivateKey([]byte(strings.TrimSpace(testClientPrivate)))
+	priv, err := ssh.ParsePrivateKey([]byte(strings.TrimSpace(client.private)))
 	if err != nil {
 		t.Fatalf("failed to parse private key: %v", err)
 	}
@@ -211,7 +255,7 @@ func testSSH(t *testing.T, user string, devices map[string]*muxDevice) *ssh.Sess
 	cfg := &ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(priv)},
-		HostKeyCallback: ssh.FixedHostKey(mustKey(testHostPublic)),
+		HostKeyCallback: ssh.FixedHostKey(mustKey(host.public)),
 	}
 
 	// Dial the server's address and open a session for the remainder of the
